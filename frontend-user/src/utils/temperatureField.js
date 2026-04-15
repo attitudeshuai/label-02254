@@ -3,6 +3,7 @@
  * 将温度值映射为颜色（红→黄→绿→蓝渐变）
  */
 import * as THREE from 'three'
+import { FURNACE_PROFILE } from './mockData.js'
 
 // 温度范围
 const TEMP_MIN = 200
@@ -15,6 +16,18 @@ const COLOR_STOPS = [
   { t: 0.5,  color: new THREE.Color(0xFFD700) },  // 黄
   { t: 0.75, color: new THREE.Color(0xFF6B00) },  // 橙
   { t: 1.0,  color: new THREE.Color(0xFF2D00) }   // 红
+]
+
+// 高炉区域高度映射（从上到下每个区域对应的归一化高度范围）
+const ZONE_HEIGHT_RANGES = [
+  { id: 'throat',  start: 0.00, end: 0.08 },  // 炉喉
+  { id: 'shaft1',  start: 0.08, end: 0.15 },  // 炉身上部
+  { id: 'shaft2',  start: 0.15, end: 0.30 },  // 炉身中部
+  { id: 'shaft3',  start: 0.30, end: 0.45 },  // 炉身下部
+  { id: 'belly',   start: 0.45, end: 0.52 },  // 炉腰
+  { id: 'bosh',    start: 0.52, end: 0.72 },  // 炉腹
+  { id: 'hearth1', start: 0.72, end: 0.78 },  // 炉缸上部
+  { id: 'hearth2', start: 0.78, end: 1.00 }   // 炉缸下部
 ]
 
 /**
@@ -64,8 +77,9 @@ export function getTemperatureAtHeight(heightRatio, noise = 0.05) {
 /**
  * 为高炉几何体的顶点着色
  * @param {THREE.BufferGeometry} geometry
+ * @param {Array} temperatureData - generateTemperatureData返回的温度数组，按从炉喉到炉缸顺序排列
  */
-export function applyTemperatureColors(geometry) {
+export function applyTemperatureColors(geometry, temperatureData = null) {
   const positions = geometry.attributes.position
   const count = positions.count
   const colors = new Float32Array(count * 3)
@@ -84,7 +98,18 @@ export function applyTemperatureColors(geometry) {
     const y = positions.getY(i)
     // 从顶部(冷)到底部(热)：顶部heightRatio=0，底部heightRatio=1
     const heightRatio = 1 - (y - minY) / rangeY
-    const temp = getTemperatureAtHeight(heightRatio, 0.03)
+    
+    let temp
+    if (temperatureData && temperatureData.length === 8) {
+      // 根据高度找到对应的区域温度
+      const zone = ZONE_HEIGHT_RANGES.find(z => heightRatio >= z.start && heightRatio <= z.end)
+      const zoneIndex = ZONE_HEIGHT_RANGES.findIndex(z => z.id === zone?.id)
+      temp = temperatureData[zoneIndex]?.temperature || getTemperatureAtHeight(heightRatio, 0.03)
+    } else {
+      // 没有传入温度数据时使用模拟温度
+      temp = getTemperatureAtHeight(heightRatio, 0.03)
+    }
+    
     const color = tempToColor(temp)
     colors[i * 3] = color.r
     colors[i * 3 + 1] = color.g
